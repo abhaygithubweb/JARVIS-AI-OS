@@ -1,24 +1,33 @@
 ﻿"""
 =========================================
-NEXUS JARVIS AI OS v12
-Hybrid Voice Manager (Offline Vosk Wake-Word + Online Google STT)
+NEXUS JARVIS AI OS v13
+Neural Voice Manager (edge-tts British Ryan + Offline Vosk + SAPI5 Fallback)
 Author : Abhay Singh
 =========================================
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
 import queue
 import socket
+import tempfile
 import threading
 import time
 
 import pyaudio
 import pyttsx3
 import speech_recognition as sr
+
+try:
+    import edge_tts
+    import pygame
+    NEURAL_TTS_AVAILABLE = True
+except ImportError:
+    NEURAL_TTS_AVAILABLE = False
 
 try:
     from vosk import Model, KaldiRecognizer
@@ -36,19 +45,29 @@ from config import (
 from core.logger import info, warning, error, debug
 
 VOSK_MODEL_PATH = Path("models/vosk-model-small-en-in-0.4")
+NEURAL_VOICE_NAME = "en-GB-RyanNeural"
 
 
 class VoiceManager:
 
     def __init__(self):
         info("=" * 60)
-        info("Initializing Hybrid Voice Engine")
+        info("Initializing Neural Hybrid Voice Engine")
         info("=" * 60)
 
         self.engine = pyttsx3.init("sapi5")
         self.engine.setProperty("rate", min(VOICE_RATE, 178))
         self.engine.setProperty("volume", VOICE_VOLUME)
         self._select_best_voice()
+
+        self.neural_ready = False
+        if NEURAL_TTS_AVAILABLE:
+            try:
+                pygame.mixer.init()
+                self.neural_ready = True
+                info(f"Neural TTS Ready ({NEURAL_VOICE_NAME})")
+            except Exception as e:
+                warning(f"Pygame mixer init failed, falling back to SAPI5: {e}")
 
         self.recognizer = sr.Recognizer()
         self.recognizer.pause_threshold = 0.7
@@ -77,11 +96,7 @@ class VoiceManager:
         info("Voice Engine Ready")
 
     def _init_vosk(self):
-        if not VOSK_AVAILABLE:
-            warning("Vosk package not installed; using online wake-word fallback.")
-            return
-        if not VOSK_MODEL_PATH.exists():
-            warning(f"Vosk model not found at {VOSK_MODEL_PATH}; using online fallback.")
+        if not VOSK_AVAILABLE or not VOSK_MODEL_PATH.exists():
             return
         try:
             self.vosk_model = Model(str(VOSK_MODEL_PATH))
@@ -100,29 +115,55 @@ class VoiceManager:
                 v_info = f"{v.name} {v.id}".lower()
                 if kw in v_info:
                     self.engine.setProperty("voice", v.id)
-                    info(f"Selected Voice Profile : {v.name}")
                     return
         self.engine.setProperty("voice", voices[0].id)
-        info(f"Selected Default Voice : {voices[0].name}")
-
-    def status(self):
-        return {
-            "assistant": ASSISTANT_NAME,
-            "running": self.running,
-            "speaking": self.speaking,
-            "listening": self.listening,
-            "internet": self.internet,
-            "vosk_offline": self.vosk_model is not None,
-            "queue": self.queue.qsize()
-        }
 
     def check_internet(self) -> bool:
         try:
-            socket.create_connection(("8.8.8.8", 53), timeout=2)
+            socket.create_connection(("8.8.8.8", 53), timeout=1.5)
             self.internet = True
         except Exception:
             self.internet = False
         return self.internet
+
+    async def _generate_neural_audio(self, text: str, out_path: str):
+        communicate = edge_tts.Communicate(
+            text=text,
+            voice=NEURAL_VOICE_NAME,
+            rate="+4%",
+            pitch="-2Hz"
+        )
+        await communicate.save(out_path)
+
+    def _speak_neural(self, text: str) -> bool:
+        if not self.neural_ready or not self.check_internet():
+            return False
+
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as f:
+                tmp_path = f.name
+
+            asyncio.run(self._generate_neural_audio(text, tmp_path))
+
+            pygame.mixer.music.load(tmp_path)
+            pygame.mixer.music.set_volume(max(0.0, min(1.0, VOICE_VOLUME)))
+            pygame.mixer.music.play()
+
+            while pygame.mixer.music.get_busy() and self.running:
+                time.sleep(0.05)
+
+            pygame.mixer.music.unload()
+            return True
+        except Exception as e:
+            debug(f"Neural TTS Fallback to SAPI5: {e}")
+            return False
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
 
     def _speaker_loop(self):
         while self.running:
@@ -130,11 +171,13 @@ class VoiceManager:
                 text = self.queue.get(timeout=0.2)
             except queue.Empty:
                 continue
+
             try:
                 self.speaking = True
                 debug(f"Speaking : {text}")
-                self.engine.say(text)
-                self.engine.runAndWait()
+                if not self._speak_neural(text):
+                    self.engine.say(text)
+                    self.engine.runAndWait()
             except Exception as e:
                 error(f"TTS Error : {e}")
             finally:
@@ -180,7 +223,6 @@ class VoiceManager:
                 self.listening = False
 
     def listen_vosk(self, max_seconds: float = 5.0, silent_state: bool = False) -> str:
-        """Offline speech recognition using local Vosk acoustic model."""
         if not self.vosk_model:
             return ""
 
@@ -218,7 +260,6 @@ class VoiceManager:
             if text:
                 self.last_text = text
             return text
-
         except Exception as e:
             debug(f"Vosk Listen Notice : {e}")
             return ""
@@ -238,7 +279,6 @@ class VoiceManager:
                 self.listening = False
 
     def listen(self) -> str:
-        """Uses Google STT when online, automatically falls back to offline Vosk."""
         if self.check_internet():
             text = self.listen_google(timeout=5, phrase_limit=8, silent_state=False)
             if text:
@@ -274,10 +314,6 @@ class VoiceManager:
         return False, ""
 
     def listen_for_wake_word(self, wake_word: str = WAKE_WORD) -> tuple[bool, str]:
-        """
-        Zero-latency offline wake-word detection via Vosk (works without internet).
-        Falls back to Google STT if Vosk model is unavailable.
-        """
         if self.vosk_model:
             heard = self.listen_vosk(max_seconds=2.5, silent_state=True)
             if heard:
@@ -295,6 +331,8 @@ class VoiceManager:
 
     def stop(self):
         try:
+            if self.neural_ready and pygame.mixer.music.get_busy():
+                pygame.mixer.music.stop()
             self.engine.stop()
             self.speaking = False
         except Exception as e:
@@ -318,19 +356,16 @@ class VoiceManager:
         while self.speaking:
             time.sleep(0.05)
 
-    def reset(self):
-        self.stop()
-        self.clear_queue()
-        self.last_text = ""
-        self.last_response = ""
-        self.listening = False
-        self.speaking = False
-
     def shutdown(self):
         info("Voice Engine Shutdown Started")
         self.running = False
         self.stop()
         self.clear_queue()
+        if self.neural_ready:
+            try:
+                pygame.mixer.quit()
+            except Exception:
+                pass
         try:
             if self.speaker_thread.is_alive():
                 self.speaker_thread.join(timeout=2)
