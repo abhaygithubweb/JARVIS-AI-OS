@@ -1,0 +1,2050 @@
+﻿
+================ FILE: D:\Mini_Jarvis_v10\core\ai.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\core\assistant.py ================
+
+"""
+=========================================
+JARVIS v10
+Assistant Controller
+Author : Abhay Singh
+=========================================
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Optional
+
+from config import (
+    ASSISTANT_NAME,
+    VERSION,
+    OWNER,
+    WAKE_WORD,
+    ENABLE_VOICE,
+    ENABLE_AI
+)
+
+from core.logger import (
+    info,
+    warning,
+    error,
+    debug
+)
+
+from core.brain import Brain
+from core.voice import VoiceManager
+
+
+class Assistant:
+    """
+    Main Controller of JARVIS
+
+    Responsibilities
+    ----------------
+    âœ“ Startup
+    âœ“ Voice Input
+    âœ“ Voice Output
+    âœ“ Brain Communication
+    âœ“ Session Control
+    âœ“ Shutdown
+    """
+
+    def __init__(self):
+
+        info("=" * 60)
+        info(f"{ASSISTANT_NAME} v{VERSION} Starting...")
+        info("=" * 60)
+
+        # Brain
+        self.brain = Brain()
+
+        # Voice
+        self.voice = None
+
+        if ENABLE_VOICE:
+
+            self.voice = VoiceManager()
+
+        # State
+        self.running = False
+
+        self.listening = False
+
+        self.processing = False
+
+        self.start_time = time.time()
+
+        self.current_command: Optional[str] = None
+
+        self.current_response: Optional[str] = None
+
+        info("Assistant Initialized")
+
+    # --------------------------------------------------
+
+    @property
+    def uptime(self):
+
+        return int(
+            time.time() - self.start_time
+        )
+
+    # --------------------------------------------------
+
+    def status(self):
+
+        return {
+
+            "assistant": ASSISTANT_NAME,
+
+            "version": VERSION,
+
+            "owner": OWNER,
+
+            "running": self.running,
+
+            "listening": self.listening,
+
+            "processing": self.processing,
+
+            "uptime": self.uptime
+        }
+
+    # --------------------------------------------------
+
+    def startup(self):
+
+        info("Assistant Startup")
+
+        self.brain.startup()
+
+        self.running = True
+
+        if self.voice:
+
+            self.voice.speak(
+
+                f"Hello {OWNER}. "
+                f"{ASSISTANT_NAME} is online."
+
+            )
+
+        info("Assistant Ready")
+    # --------------------------------------------------
+    # Speak Wrapper
+    # --------------------------------------------------
+
+    def speak(
+        self,
+        text: str
+    ):
+
+        self.current_response = text
+
+        info(f"{ASSISTANT_NAME} : {text}")
+
+        if self.voice:
+
+            self.voice.speak(text)
+
+    # --------------------------------------------------
+    # Listen Wrapper
+    # --------------------------------------------------
+
+    def listen(self) -> str:
+
+        if not self.voice:
+
+            warning("Voice Engine Disabled")
+
+            return ""
+
+        self.listening = True
+
+        debug("Listening...")
+
+        try:
+
+            command = self.voice.listen()
+
+        except Exception as e:
+
+            error(f"Listen Error : {e}")
+
+            command = ""
+
+        self.listening = False
+
+        return command
+
+    # --------------------------------------------------
+    # Process Command
+    # --------------------------------------------------
+
+    def process_command(
+        self,
+        command: str
+    ) -> str:
+
+        if not command:
+
+            return ""
+
+        self.processing = True
+
+        self.current_command = command
+
+        debug(f"User : {command}")
+
+        response = self.brain.process(
+            command
+        )
+
+        self.processing = False
+
+        return response
+
+    # --------------------------------------------------
+    # Execute
+    # --------------------------------------------------
+
+    def execute(
+        self,
+        command: str
+    ) -> str:
+
+        response = self.process_command(
+            command
+        )
+
+        if response:
+
+            self.speak(response)
+
+        return response
+
+    # --------------------------------------------------
+    # Session Information
+    # --------------------------------------------------
+
+    def session(self):
+
+        return {
+
+            "running": self.running,
+
+            "listening": self.listening,
+
+            "processing": self.processing,
+
+            "last_command": self.current_command,
+
+            "last_response": self.current_response,
+
+            "uptime": self.uptime
+
+        }
+    # --------------------------------------------------
+    # Main Assistant Loop
+    # --------------------------------------------------
+
+    def run(self):
+
+        if self.running:
+
+            warning("Assistant Already Running")
+
+            return
+
+        self.startup()
+
+        while self.running:
+
+            try:
+
+                command = self.listen()
+
+                if not command:
+
+                    continue
+
+                if command.lower() in (
+
+                    "exit",
+                    "quit",
+                    "shutdown jarvis",
+                    "stop jarvis"
+
+                ):
+
+                    self.shutdown()
+
+                    break
+
+                response = self.execute(
+                    command
+                )
+
+                debug(
+                    f"Response : {response}"
+                )
+
+            except KeyboardInterrupt:
+
+                warning(
+                    "Keyboard Interrupt"
+                )
+
+                self.shutdown()
+
+                break
+
+            except Exception as e:
+
+                error(
+                    f"Assistant Error : {e}"
+                )
+
+                self.speak(
+                    "Sorry sir, something went wrong."
+                )
+
+    # --------------------------------------------------
+    # Restart
+    # --------------------------------------------------
+
+    def restart(self):
+
+        info(
+            "Restart Requested"
+        )
+
+        self.shutdown()
+
+        time.sleep(1)
+
+        self.startup()
+
+    # --------------------------------------------------
+    # Stop Listening
+    # --------------------------------------------------
+
+    def stop_listening(self):
+
+        self.listening = False
+
+        debug(
+            "Listening Stopped"
+        )
+
+    # --------------------------------------------------
+    # Pause
+    # --------------------------------------------------
+
+    def pause(self):
+
+        self.running = False
+
+        info(
+            "Assistant Paused"
+        )
+
+    # --------------------------------------------------
+    # Resume
+    # --------------------------------------------------
+
+    def resume(self):
+
+        if self.running:
+
+            return
+
+        self.running = True
+
+        info(
+            "Assistant Resumed"
+        )                
+
+================ FILE: D:\Mini_Jarvis_v10\core\brain.py ================
+
+"""
+=========================================
+JARVIS v10
+Brain Engine
+Author : Abhay Singh
+=========================================
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Optional, List
+
+import platform
+import psutil
+
+from config import (
+    ASSISTANT_NAME,
+    VERSION,
+    OWNER
+)
+
+from core.logger import (
+    info,
+    warning,
+    error,
+    debug
+)
+
+from core.command_router import CommandRouter
+
+
+class Brain:
+    """
+    Main Brain of JARVIS.
+
+    Responsibilities
+    ----------------
+    â€¢ Preprocess commands
+    â€¢ Execute built-in commands
+    â€¢ Route plugin commands
+    â€¢ AI fallback
+    â€¢ Maintain command history
+    """
+
+    def __init__(self):
+
+        self.router = CommandRouter()
+
+        self.history: List[str] = []
+
+        self.max_history = 100
+
+        info("Brain Initialized")
+
+    # --------------------------------------------------
+
+    def preprocess_command(
+        self,
+        command: str
+    ) -> str:
+
+        if command is None:
+
+            return ""
+
+        command = command.lower().strip()
+
+        command = " ".join(command.split())
+
+        return command
+
+    # --------------------------------------------------
+
+    def add_history(
+        self,
+        command: str
+    ):
+
+        self.history.append(command)
+
+        if len(self.history) > self.max_history:
+
+            self.history.pop(0)
+
+    # --------------------------------------------------
+
+    def last_command(self) -> Optional[str]:
+
+        if not self.history:
+
+            return None
+
+        return self.history[-1]
+
+    # --------------------------------------------------
+
+    def clear_history(self):
+
+        self.history.clear()
+
+        info("Command History Cleared")
+
+    # --------------------------------------------------
+
+    def get_time(self):
+
+        return datetime.now().strftime(
+            "%I:%M %p"
+        )
+
+    # --------------------------------------------------
+
+    def get_date(self):
+
+        return datetime.now().strftime(
+            "%d %B %Y"
+        )
+
+    # --------------------------------------------------
+
+    def get_day(self):
+
+        return datetime.now().strftime(
+            "%A"
+        )
+
+    # --------------------------------------------------
+
+    def system_info(self):
+
+        return (
+            f"{platform.system()} "
+            f"{platform.release()}"
+        )
+
+    # --------------------------------------------------
+
+    def cpu_usage(self):
+
+        return psutil.cpu_percent()
+
+    # --------------------------------------------------
+
+    def ram_usage(self):
+
+        return psutil.virtual_memory().percent
+
+    # --------------------------------------------------
+
+    def battery(self):
+
+        battery = psutil.sensors_battery()
+
+        if battery is None:
+
+            return "Battery not detected."
+
+        return (
+            f"{battery.percent}%"
+        )
+
+    # --------------------------------------------------
+
+    def introduce_owner(self):
+
+        return (
+            f"My creator is {OWNER}. "
+            f"I am {ASSISTANT_NAME} version {VERSION}."
+        )
+    # --------------------------------------------------
+    # Built-in Commands
+    # --------------------------------------------------
+
+    def handle_builtin(
+        self,
+        command: str
+    ) -> Optional[str]:
+
+        if command in (
+            "time",
+            "what is the time",
+            "current time"
+        ):
+
+            return f"The current time is {self.get_time()}."
+
+        if command in (
+            "date",
+            "today date",
+            "current date"
+        ):
+
+            return f"Today is {self.get_date()}."
+
+        if command in (
+            "day",
+            "today"
+        ):
+
+            return f"Today is {self.get_day()}."
+
+        if command == "cpu":
+
+            return (
+                f"CPU Usage is "
+                f"{self.cpu_usage()} percent."
+            )
+
+        if command == "ram":
+
+            return (
+                f"RAM Usage is "
+                f"{self.ram_usage()} percent."
+            )
+
+        if command == "battery":
+
+            return (
+                f"Battery level is "
+                f"{self.battery()}."
+            )
+
+        if command in (
+            "system",
+            "system info"
+        ):
+
+            return self.system_info()
+
+        if command in (
+            "introduce yourself",
+            "introduce myself",
+            "who made you"
+        ):
+
+            return self.introduce_owner()
+
+        if command == "version":
+
+            return (
+                f"{ASSISTANT_NAME} "
+                f"Version {VERSION}"
+            )
+
+        if command == "history":
+
+            if not self.history:
+
+                return "History is empty."
+
+            return "\n".join(
+                self.history[-10:]
+            )
+
+        if command == "clear history":
+
+            self.clear_history()
+
+            return "History cleared."
+
+        return None
+
+    # --------------------------------------------------
+    # Plugin Commands
+    # --------------------------------------------------
+
+    def handle_plugins(
+        self,
+        command: str
+    ) -> Optional[str]:
+
+        try:
+
+            result = self.router.execute(
+                command
+            )
+
+            if result is not None:
+
+                return result
+
+        except Exception as e:
+
+            error(
+                f"Plugin Error : {e}"
+            )
+
+            return (
+                "Plugin execution failed."
+            )
+
+        return None
+
+    # --------------------------------------------------
+    # AI Placeholder
+    # --------------------------------------------------
+
+    def handle_ai(
+        self,
+        command: str
+    ) -> str:
+
+        """
+        Future:
+            Groq
+            OpenAI
+            Local LLM
+
+        Currently placeholder.
+        """
+
+        debug(
+            "AI Fallback Activated"
+        )
+
+        return (
+            "I do not know the answer yet. "
+            "My AI module is under development."
+        )
+    # --------------------------------------------------
+    # Main Processor
+    # --------------------------------------------------
+
+    def process(
+        self,
+        command: str
+    ) -> str:
+
+        try:
+
+            command = self.preprocess_command(
+                command
+            )
+
+            if command == "":
+
+                return ""
+
+            debug(
+                f"Processing : {command}"
+            )
+
+            self.add_history(
+                command
+            )
+
+            # ----------------------------------
+            # Built-in Commands
+            # ----------------------------------
+
+            response = self.handle_builtin(
+                command
+            )
+
+            if response is not None:
+
+                info(
+                    "Built-in Command Executed"
+                )
+
+                return response
+
+            # ----------------------------------
+            # Plugin Commands
+            # ----------------------------------
+
+            response = self.handle_plugins(
+                command
+            )
+
+            if response is not None:
+
+                info(
+                    "Plugin Command Executed"
+                )
+
+                return response
+
+            # ----------------------------------
+            # AI Fallback
+            # ----------------------------------
+
+            response = self.handle_ai(
+                command
+            )
+
+            return response
+
+        except Exception as e:
+
+            error(
+                f"Brain Error : {e}"
+            )
+
+            return (
+                "Sorry sir, something went wrong."
+            )
+
+    # --------------------------------------------------
+    # Status
+    # --------------------------------------------------
+
+    def status(self) -> dict:
+
+        return {
+
+            "assistant": ASSISTANT_NAME,
+
+            "version": VERSION,
+
+            "owner": OWNER,
+
+            "history": len(
+                self.history
+            ),
+
+            "router_commands": len(
+                self.router.list_commands()
+            )
+        }
+
+    # --------------------------------------------------
+    # Reset
+    # --------------------------------------------------
+
+    def reset(self):
+
+        self.clear_history()
+
+        info(
+            "Brain Reset Completed"
+        )
+
+    # --------------------------------------------------
+    # Shutdown
+    # --------------------------------------------------
+
+    def shutdown(self):
+
+        info(
+            "Brain Shutdown"
+        )
+
+        self.reset()
+
+        return "Brain Offline."
+    # --------------------------------------------------
+    # Future Hooks
+    # --------------------------------------------------
+
+    def load_memory(self):
+
+        """
+        Future:
+            Load long-term memory.
+        """
+
+        debug("Memory Hook Loaded")
+
+
+    def save_memory(self):
+
+        """
+        Future:
+            Save long-term memory.
+        """
+
+        debug("Memory Saved")
+
+
+    def load_ai(self):
+
+        """
+        Future:
+            Load AI Engine.
+        """
+
+        debug("AI Engine Loaded")
+
+
+    def load_plugins(self):
+
+        """
+        Future:
+            Auto-load plugins.
+        """
+
+        debug("Plugin Loader Started")
+
+
+    def startup(self):
+
+        """
+        Called once when Jarvis starts.
+        """
+
+        info("Brain Startup")
+
+        self.load_memory()
+
+        self.load_ai()
+
+        self.load_plugins()
+
+        info("Brain Ready")
+
+
+# ======================================================
+# Testing
+# ======================================================
+
+if __name__ == "__main__":
+
+    brain = Brain()
+
+    brain.startup()
+
+    print("=" * 50)
+
+    print(brain.process("time"))
+
+    print(brain.process("date"))
+
+    print(brain.process("cpu"))
+
+    print(brain.process("ram"))
+
+    print(brain.process("battery"))
+
+    print(brain.process("introduce myself"))
+
+    print(brain.process("version"))
+
+    print(brain.process("history"))
+
+    print(brain.status())
+
+    print("=" * 50)
+
+    while True:
+
+        command = input("\nYou : ").strip()
+
+        if command.lower() in (
+            "exit",
+            "quit",
+            "bye"
+        ):
+
+            print(brain.shutdown())
+
+            break
+
+        response = brain.process(command)
+
+        print(f"{ASSISTANT_NAME} :", response)                            
+
+================ FILE: D:\Mini_Jarvis_v10\core\command_router.py ================
+
+"""
+=========================================
+JARVIS v10
+Command Router
+=========================================
+"""
+
+from typing import Callable, Dict
+
+from core.logger import info, warning
+
+
+class CommandRouter:
+
+    def __init__(self):
+
+        self.routes: Dict[str, Callable] = {}
+
+        info("Command Router Initialized")
+
+    # ------------------------------------
+
+    def register(self, command: str, function: Callable):
+
+        command = command.lower().strip()
+
+        self.routes[command] = function
+
+        info(f"Registered : {command}")
+
+    # ------------------------------------
+
+    def unregister(self, command: str):
+
+        command = command.lower().strip()
+
+        if command in self.routes:
+
+            del self.routes[command]
+
+            info(f"Removed : {command}")
+
+    # ------------------------------------
+
+    def execute(self, command: str):
+
+        command = command.lower().strip()
+
+        if command in self.routes:
+
+            return self.routes[command]()
+
+        warning(f"Unknown Command : {command}")
+
+        return None
+
+    # ------------------------------------
+
+    def list_commands(self):
+
+        return sorted(self.routes.keys())
+if __name__ == "__main__":
+
+    router = CommandRouter()
+
+    router.register(
+        "hello",
+        lambda: print("Hello Abhay")
+    )
+
+    router.register(
+        "time",
+        lambda: print("Current Time")
+    )
+
+    router.execute("hello")
+
+    router.execute("time")
+
+    router.execute("xyz")
+
+    print(router.list_commands())    
+
+================ FILE: D:\Mini_Jarvis_v10\core\logger.py ================
+
+"""
+=========================================
+JARVIS v10
+Logger Module
+=========================================
+"""
+
+from __future__ import annotations
+
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from datetime import datetime
+
+
+# ---------------------------------------
+# Paths
+# ---------------------------------------
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+LOG_DIR = ROOT_DIR / "logs"
+
+LOG_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+LOG_FILE = LOG_DIR / "jarvis.log"
+
+
+# ---------------------------------------
+# Logger
+# ---------------------------------------
+
+logger = logging.getLogger("Jarvis")
+
+logger.setLevel(logging.DEBUG)
+
+logger.propagate = False
+
+
+# ---------------------------------------
+# Formatter
+# ---------------------------------------
+
+formatter = logging.Formatter(
+
+    "[%(asctime)s]"
+
+    " [%(levelname)s]"
+
+    " %(message)s",
+
+    datefmt="%d-%m-%Y %H:%M:%S"
+
+)
+
+
+# ---------------------------------------
+# File Handler
+# ---------------------------------------
+
+file_handler = RotatingFileHandler(
+
+    LOG_FILE,
+
+    maxBytes=5 * 1024 * 1024,
+
+    backupCount=5,
+
+    encoding="utf-8"
+
+)
+
+file_handler.setFormatter(formatter)
+
+
+# ---------------------------------------
+# Console Handler
+# ---------------------------------------
+
+console_handler = logging.StreamHandler()
+
+console_handler.setFormatter(formatter)
+
+
+# ---------------------------------------
+# Prevent Duplicate Handlers
+# ---------------------------------------
+
+if not logger.handlers:
+
+    logger.addHandler(file_handler)
+
+    logger.addHandler(console_handler)
+
+
+# ---------------------------------------
+# Helper Functions
+# ---------------------------------------
+
+def info(message: str):
+
+    logger.info(message)
+
+
+def warning(message: str):
+
+    logger.warning(message)
+
+
+def error(message: str):
+
+    logger.error(message)
+
+
+def critical(message: str):
+
+    logger.critical(message)
+
+
+def debug(message: str):
+
+    logger.debug(message)
+
+
+def startup():
+
+    logger.info(
+
+        "=" * 60
+
+    )
+
+    logger.info(
+
+        "JARVIS STARTED"
+
+    )
+
+    logger.info(
+
+        f"TIME : {datetime.now()}"
+
+    )
+
+
+def shutdown():
+
+    logger.info(
+
+        "JARVIS SHUTDOWN"
+
+    )
+
+    logger.info(
+
+        "=" * 60
+
+    )
+
+
+# ---------------------------------------
+# Testing
+# ---------------------------------------
+
+if __name__ == "__main__":
+
+    startup()
+
+    info("System Online")
+
+    debug("Debug Message")
+
+    warning("Warning Example")
+
+    error("Example Error")
+
+    critical("Critical Example")
+
+    shutdown()
+
+================ FILE: D:\Mini_Jarvis_v10\core\memory.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\core\voice.py ================
+
+"""
+=========================================
+NEXUS JARVIS AI OS v10
+Voice Manager
+Production Edition
+Author : Abhay Singh
+=========================================
+"""
+
+from __future__ import annotations
+
+import queue
+import socket
+import threading
+import time
+from typing import Optional
+
+import pyttsx3
+import speech_recognition as sr
+
+try:
+    import vosk
+
+    VOSK_AVAILABLE = True
+
+except ImportError:
+
+    VOSK_AVAILABLE = False
+
+from config import (
+    ASSISTANT_NAME,
+    LANGUAGE,
+    VOICE_RATE,
+    VOICE_VOLUME
+)
+
+from core.logger import (
+    info,
+    warning,
+    error,
+    debug
+)
+
+
+class VoiceManager:
+    """
+    Production Voice Engine
+
+    Features
+    --------
+    âœ“ Thread Safe TTS
+    âœ“ Google Recognition
+    âœ“ Offline Recognition
+    âœ“ Queue System
+    âœ“ Auto Fallback
+    âœ“ Noise Calibration
+    âœ“ Wake Word Ready
+    âœ“ Future Whisper Support
+    """
+
+    def __init__(self):
+
+        info("=" * 60)
+        info("Initializing Voice Engine")
+        info("=" * 60)
+
+        # -----------------------------
+        # Text To Speech
+        # -----------------------------
+
+        self.engine = pyttsx3.init("sapi5")
+
+        self.engine.setProperty(
+            "rate",
+            VOICE_RATE
+        )
+
+        self.engine.setProperty(
+            "volume",
+            VOICE_VOLUME
+        )
+
+        voices = self.engine.getProperty(
+            "voices"
+        )
+
+        if voices:
+
+            self.engine.setProperty(
+                "voice",
+                voices[0].id
+            )
+
+        # -----------------------------
+        # Speech Recognition
+        # -----------------------------
+
+        self.recognizer = sr.Recognizer()
+
+        self.recognizer.pause_threshold = 0.8
+
+        self.recognizer.energy_threshold = 250
+
+        self.recognizer.dynamic_energy_threshold = True
+
+        # -----------------------------
+        # Runtime Variables
+        # -----------------------------
+
+        self.running = True
+
+        self.speaking = False
+
+        self.listening = False
+
+        self.internet = False
+
+        self.last_text = ""
+
+        self.last_response = ""
+
+        self.queue = queue.Queue()
+
+        # -----------------------------
+        # Speaker Thread
+        # -----------------------------
+
+        self.speaker_thread = threading.Thread(
+            target=self._speaker_loop,
+            daemon=True
+        )
+
+        self.speaker_thread.start()
+
+        info("Voice Engine Ready")
+
+    # =====================================================
+    # Status
+    # =====================================================
+
+    def status(self):
+
+        return {
+
+            "assistant": ASSISTANT_NAME,
+
+            "running": self.running,
+
+            "speaking": self.speaking,
+
+            "listening": self.listening,
+
+            "internet": self.internet,
+
+            "vosk": VOSK_AVAILABLE,
+
+            "queue": self.queue.qsize()
+        }
+
+    # =====================================================
+    # Internet Check
+    # =====================================================
+
+    def check_internet(self) -> bool:
+
+        try:
+
+            socket.create_connection(
+
+                ("8.8.8.8", 53),
+
+                timeout=2
+
+            )
+
+            self.internet = True
+
+        except Exception:
+
+            self.internet = False
+
+        return self.internet
+
+    # =====================================================
+    # Speaker Thread
+    # =====================================================
+
+    def _speaker_loop(self):
+
+        while self.running:
+
+            try:
+
+                text = self.queue.get(
+                    timeout=0.2
+                )
+
+            except queue.Empty:
+
+                continue
+
+            try:
+
+                self.speaking = True
+
+                debug(
+                    f"Speaking : {text}"
+                )
+
+                self.engine.say(text)
+
+                self.engine.runAndWait()
+
+            except Exception as e:
+
+                error(
+                    f"TTS Error : {e}"
+                )
+
+            finally:
+
+                self.speaking = False
+
+                self.queue.task_done()
+    # =====================================================
+    # Speak
+    # =====================================================
+
+    def speak(
+        self,
+        text: str
+    ):
+
+        if not text:
+
+            return
+
+        text = str(text).strip()
+
+        if text == "":
+
+            return
+
+        self.last_response = text
+
+        info(f"{ASSISTANT_NAME} : {text}")
+
+        self.queue.put(text)
+
+    # =====================================================
+    # Google Recognition
+    # =====================================================
+
+    def listen_google(self) -> str:
+
+        try:
+
+            with sr.Microphone() as source:
+
+                self.listening = True
+
+                debug("Listening (Google)...")
+
+                self.recognizer.adjust_for_ambient_noise(
+                    source,
+                    duration=0.5
+                )
+
+                audio = self.recognizer.listen(
+                    source,
+                    timeout=5,
+                    phrase_time_limit=8
+                )
+
+            text = self.recognizer.recognize_google(
+                audio,
+                language=LANGUAGE
+            )
+
+            self.last_text = text
+
+            info(f"User : {text}")
+
+            return text.lower()
+
+        except sr.WaitTimeoutError:
+
+            debug("Listening timeout.")
+
+            return ""
+
+        except sr.UnknownValueError:
+
+            debug("Speech not understood.")
+
+            return ""
+
+        except Exception as e:
+
+            error(f"Google Recognition Error : {e}")
+
+            return ""
+
+        finally:
+
+            self.listening = False
+
+    # =====================================================
+    # Offline Recognition (Placeholder)
+    # =====================================================
+
+    def listen_vosk(self) -> str:
+
+        if not VOSK_AVAILABLE:
+
+            warning("Vosk not installed.")
+
+            return ""
+
+        warning(
+            "Offline recognition is not configured yet."
+        )
+
+        return ""
+
+    # =====================================================
+    # Main Listen
+    # =====================================================
+
+    def listen(self) -> str:
+
+        self.check_internet()
+
+        if self.internet:
+
+            return self.listen_google()
+
+        return self.listen_vosk()
+    # =====================================================
+    # Stop Speaking
+    # =====================================================
+
+    def stop(self):
+
+        try:
+
+            self.engine.stop()
+
+            self.speaking = False
+
+            debug("Speech Stopped")
+
+        except Exception as e:
+
+            error(f"Stop Error : {e}")
+
+    # =====================================================
+    # Clear Queue
+    # =====================================================
+
+    def clear_queue(self):
+
+        try:
+
+            while not self.queue.empty():
+
+                self.queue.get_nowait()
+
+                self.queue.task_done()
+
+            debug("Speech Queue Cleared")
+
+        except Exception as e:
+
+            error(f"Queue Error : {e}")
+
+    # =====================================================
+    # Change Voice
+    # =====================================================
+
+    def change_voice(
+        self,
+        index: int = 0
+    ):
+
+        try:
+
+            voices = self.engine.getProperty(
+                "voices"
+            )
+
+            if not voices:
+
+                warning("No Voices Found")
+
+                return
+
+            index = max(
+                0,
+                min(index, len(voices) - 1)
+            )
+
+            self.engine.setProperty(
+
+                "voice",
+
+                voices[index].id
+
+            )
+
+            info(f"Voice Changed : {index}")
+
+        except Exception as e:
+
+            error(f"Voice Change Error : {e}")
+
+    # =====================================================
+    # Change Rate
+    # =====================================================
+
+    def change_rate(
+        self,
+        rate: int
+    ):
+
+        try:
+
+            self.engine.setProperty(
+                "rate",
+                rate
+            )
+
+            info(f"Voice Rate : {rate}")
+
+        except Exception as e:
+
+            error(f"Rate Error : {e}")
+
+    # =====================================================
+    # Change Volume
+    # =====================================================
+
+    def change_volume(
+        self,
+        volume: float
+    ):
+
+        try:
+
+            volume = max(
+                0.0,
+                min(1.0, volume)
+            )
+
+            self.engine.setProperty(
+                "volume",
+                volume
+            )
+
+            info(f"Voice Volume : {volume}")
+
+        except Exception as e:
+
+            error(f"Volume Error : {e}")
+
+    # =====================================================
+    # Microphone Test
+    # =====================================================
+
+    def microphone_available(self) -> bool:
+
+        try:
+
+            names = sr.Microphone.list_microphone_names()
+
+            if len(names) == 0:
+
+                return False
+
+            return True
+
+        except Exception:
+
+            return False
+
+    # =====================================================
+    # Wait Until Speech Ends
+    # =====================================================
+
+    def wait(self):
+
+        while self.speaking:
+
+            time.sleep(0.05)
+    # =====================================================
+    # Reset Voice Engine
+    # =====================================================
+
+    def reset(self):
+
+        """
+        Reset runtime state.
+        """
+
+        self.stop()
+
+        self.clear_queue()
+
+        self.last_text = ""
+
+        self.last_response = ""
+
+        self.listening = False
+
+        self.speaking = False
+
+        info("Voice Engine Reset")
+
+
+    # =====================================================
+    # Shutdown
+    # =====================================================
+
+    def shutdown(self):
+
+        """
+        Gracefully shutdown voice engine.
+        """
+
+        info("Voice Engine Shutdown Started")
+
+        self.running = False
+
+        self.stop()
+
+        self.clear_queue()
+
+        try:
+
+            if self.speaker_thread.is_alive():
+
+                self.speaker_thread.join(timeout=2)
+
+        except Exception as e:
+
+            error(f"Thread Shutdown Error : {e}")
+
+        info("Voice Engine Offline")
+
+
+    # =====================================================
+    # Restart
+    # =====================================================
+
+    def restart(self):
+
+        """
+        Restart voice engine.
+        """
+
+        info("Restarting Voice Engine")
+
+        self.reset()
+
+        self.running = True
+
+        self.speaker_thread = threading.Thread(
+
+            target=self._speaker_loop,
+
+            daemon=True
+
+        )
+
+        self.speaker_thread.start()
+
+        info("Voice Engine Restarted")
+
+
+    # =====================================================
+    # Self Test
+    # =====================================================
+
+    def self_test(self):
+
+        """
+        Basic diagnostics.
+        """
+
+        result = {
+
+            "microphone": self.microphone_available(),
+
+            "internet": self.check_internet(),
+
+            "vosk": VOSK_AVAILABLE,
+
+            "queue": self.queue.qsize(),
+
+            "running": self.running
+
+        }
+
+        info(f"Voice Self Test : {result}")
+
+        return result
+
+
+    # =====================================================
+    # Future Hooks
+    # =====================================================
+
+    def enable_whisper(self):
+
+        debug("Future : Whisper Support")
+
+
+    def enable_voice_auth(self):
+
+        debug("Future : Voice Authentication")
+
+
+    def enable_streaming(self):
+
+        debug("Future : Streaming Recognition")
+# =====================================================
+# Testing Mode
+# =====================================================
+
+if __name__ == "__main__":
+
+    print("=" * 60)
+    print("JARVIS Voice Engine Test")
+    print("=" * 60)
+
+    voice = VoiceManager()
+
+    print("\nStatus:")
+    print(voice.status())
+
+    print("\nSelf Test:")
+    print(voice.self_test())
+
+    print("\nSpeaking Test...")
+
+    voice.speak(
+        "Hello Abhay."
+    )
+
+    voice.speak(
+        "Voice Engine is ready."
+    )
+
+    voice.wait()
+
+    print("\nMicrophone Test:")
+
+    if voice.microphone_available():
+
+        print("Microphone : OK")
+
+    else:
+
+        print("Microphone : Not Found")
+
+    print("\nInternet Test:")
+
+    if voice.check_internet():
+
+        print("Internet : Connected")
+
+    else:
+
+        print("Internet : Offline")
+
+    print("\nSay something...")
+
+    command = voice.listen()
+
+    if command:
+
+        print(f"You : {command}")
+
+        voice.speak(
+
+            f"You said {command}"
+
+        )
+
+        voice.wait()
+
+    else:
+
+        print("No speech detected.")
+
+    print("\nShutting Down...")
+
+    voice.shutdown()
+
+    print("Voice Engine Test Completed.")                                                                        
+
+================ FILE: D:\Mini_Jarvis_v10\data\memory.json ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\data\notes.json ================
+
+{
+    "name": "Abhay Singh",
+    "role": "Owner",
+    "access": "Full"
+}
+
+================ FILE: D:\Mini_Jarvis_v10\data\owner.json ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\brightness.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\calculator.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\camera.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\memory.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\music.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\notes.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\screenshot.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\spotify.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\system_control.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\volume.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\weather.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\whatsapp.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\plugins\youtube.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\ui\animations.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\ui\dashboard.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\ui\hologram.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\ui\theme.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\ui\widgets.py ================
+
+
+================ FILE: D:\Mini_Jarvis_v10\config.py ================
+
+"""
+=========================================
+Mini JARVIS v10
+Configuration File
+=========================================
+"""
+
+# ===========================
+# Assistant
+# ===========================
+
+ASSISTANT_NAME = "Jarvis"
+OWNER = "Abhay Singh"
+
+VERSION = "10.0"
+
+# ===========================
+# Voice
+# ===========================
+
+VOICE_RATE = 180
+VOICE_VOLUME = 1.0
+
+LANGUAGE = "en-IN"
+
+# Wake word future use
+WAKE_WORD = "jarvis"
+
+# ===========================
+# AI
+# ===========================
+
+AI_PROVIDER = "groq"
+
+# API key yaha ya .env file me
+GROQ_API_KEY = ""
+
+MODEL_NAME = "llama-3.3-70b-versatile"
+
+# ===========================
+# UI
+# ===========================
+
+WINDOW_WIDTH = 1280
+WINDOW_HEIGHT = 720
+
+THEME = "cyan"
+
+FPS = 60
+
+# ===========================
+# Paths
+# ===========================
+
+MEMORY_FILE = "data/memory.json"
+NOTES_FILE = "data/notes.json"
+OWNER_FILE = "data/owner.json"
+
+# ===========================
+# Features
+# ===========================
+
+ENABLE_AI = True
+ENABLE_MEMORY = True
+ENABLE_VOICE = True
+ENABLE_HUD = True
+
+# ===========================
+# Logging
+# ===========================
+
+LOG_FILE = "logs/jarvis.log"
+
+================ FILE: D:\Mini_Jarvis_v10\main.py ================
+

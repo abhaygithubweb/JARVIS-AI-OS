@@ -1,0 +1,13 @@
+﻿.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+config.py
+logs/
+models/
+data/screenshots/
+data/photos/
+data/memory.json
+data/notes.json
+data/contacts.json
