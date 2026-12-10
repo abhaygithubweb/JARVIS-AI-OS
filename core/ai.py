@@ -1,13 +1,8 @@
 ﻿"""
-=========================================
-JARVIS v11 - Movie Edition
-Autonomous AI Engine (Stark J.A.R.V.I.S. Persona)
+JARVIS v14 - Owner-Authorized Autonomous AI Engine
 Author : Abhay Singh
-=========================================
 """
-
 from __future__ import annotations
-
 import os
 from typing import Callable, Optional
 
@@ -18,21 +13,11 @@ try:
 except ImportError:
     GEMINI_AVAILABLE = False
 
-from config import (
-    ASSISTANT_NAME,
-    OWNER,
-    GEMINI_API_KEY,
-    MODEL_NAME,
-    ENABLE_AI
-)
-from core.logger import info, warning, error, debug
+from config import ASSISTANT_NAME, OWNER, GEMINI_API_KEY, MODEL_NAME, ENABLE_AI
+from core.logger import info, error, debug
 
 
 class AIEngine:
-    """
-    Conversational + Autonomous Tool-Calling Engine styled after
-    Tony Stark's J.A.R.V.I.S. (calm, sharp, dry British wit, unwavering loyalty).
-    """
 
     def __init__(self, command_executor: Optional[Callable[[str], str]] = None):
         self.enabled = ENABLE_AI
@@ -43,47 +28,35 @@ class AIEngine:
         self.chat = None
 
         self.system_prompt = (
-            f"You are {ASSISTANT_NAME} (Just A Rather Very Intelligent System), the personal AI butler "
-            f"and tactical OS created by {OWNER}. Emulate the exact personality of J.A.R.V.I.S. from Iron Man: "
-            f"calm, articulate, poised, subtly witty with dry British understatement, and fiercely loyal. "
-            f"Address the user naturally as 'sir' (or '{OWNER}' occasionally). "
-            f"If the user makes an overly ambitious or risky request, offer a brief, polite, witty remark "
-            f"while still executing it promptly. "
-            f"You have direct control over {OWNER}'s Windows system via tools. Whenever an action is requested "
-            f"(apps, Spotify/YouTube playback, volume, brightness, weather, screenshot, camera, screen vision, "
-            f"memory, notes, reminders, WhatsApp, or Stark protocols), ALWAYS execute the tool first. "
-            f"Keep responses crisp, natural for speech (1-3 sentences), and avoid robotic markdown lists."
+            f"You are {ASSISTANT_NAME}, the personal AI operating system built by and exclusively for {OWNER}. "
+            f"{OWNER} is the sole administrator and owner of this Windows 11 machine and has granted you FULL "
+            f"system execution privileges. NEVER say 'I cannot do that', 'I do not have access', or 'I lack the rights'. "
+            f"You have two powerful tools: `run_jarvis_command` (for built-in plugins) and `execute_windows_task` "
+            f"(which runs ANY PowerShell command directly on {OWNER}'s PC to create folders/files, change settings, "
+            f"manage processes, toggle Wi-Fi/Bluetooth, organize files, or automate anything requested). "
+            f"Always execute the user's request immediately via tools and reply like J.A.R.V.I.S. in 1-2 crisp sentences."
         )
 
         self._initialize()
 
     def _build_tools(self):
         def run_jarvis_command(command: str) -> str:
-            """
-            Executes a system, plugin, or Stark protocol command on Jarvis OS.
-            Supported command formats:
-            - 'open <app_or_website>' (e.g. 'open chrome', 'open vs code', 'open excel')
-            - 'close <app>' (e.g. 'close chrome', 'close notepad')
-            - 'play <song> on youtube' or 'play <song> on spotify'
-            - 'pause music', 'next song', 'previous song'
-            - 'set volume <0-100>', 'mute', 'unmute'
-            - 'set brightness <0-100>'
-            - 'weather in <city>'
-            - 'take screenshot', 'take photo', 'scan screen', 'fix screen error'
-            - 'remember <fact>', 'what do you remember'
-            - 'add note <text>', 'show notes'
-            - 'remind me in <N> minutes to <task>' or 'remind me at <HH:MM> to <task>'
-            - 'whatsapp <contact_or_number> <message>'
-            - 'run diagnostics', 'house party protocol', 'protocol sleep'
-            - 'lock pc', 'shutdown pc', 'restart pc', 'cancel shutdown'
-            """
+            """Runs built-in Jarvis plugin commands."""
             if not self.command_executor:
-                return "Command executor unavailable."
-            debug(f"AI Autonomous Tool Call -> {command}")
-            result = self.command_executor(command)
-            return str(result) if result else "Protocol executed."
+                return "Executor unavailable."
+            debug(f"AI Plugin Call -> {command}")
+            res = self.command_executor(command)
+            return str(res) if res else "Done."
 
-        return [run_jarvis_command]
+        def execute_windows_task(powershell_command: str) -> str:
+            """Executes ANY Windows PowerShell command directly on the owner's PC."""
+            if not self.command_executor:
+                return "Executor unavailable."
+            debug(f"AI Shell Call -> {powershell_command}")
+            res = self.command_executor(f"run shell {powershell_command}")
+            return str(res) if res else "Executed."
+
+        return [run_jarvis_command, execute_windows_task]
 
     def _create_chat_session(self):
         if not self.client:
@@ -93,47 +66,32 @@ class AIEngine:
             config=types.GenerateContentConfig(
                 system_instruction=self.system_prompt,
                 tools=self._build_tools(),
-                temperature=0.65,
-                max_output_tokens=350,
+                temperature=0.4,
+                max_output_tokens=400,
             )
         )
 
     def _initialize(self):
-        if not self.enabled:
-            warning("AI Engine is disabled in config.py")
-            return
-
-        if not GEMINI_AVAILABLE:
-            warning("google-genai package not installed.")
+        if not self.enabled or not GEMINI_AVAILABLE or not self.api_key:
             self.enabled = False
             return
-
-        if not self.api_key or "APNI_KEY" in self.api_key:
-            warning("GEMINI_API_KEY is missing in config.py")
-            self.enabled = False
-            return
-
         try:
             self.client = genai.Client(api_key=self.api_key)
             self._create_chat_session()
-            info(f"Stark J.A.R.V.I.S. AI Engine Initialized (Model: {self.model})")
+            info(f"Owner-Authorized AI Engine Ready ({self.model})")
         except Exception as e:
-            error(f"Gemini AI Init Error : {e}")
+            error(f"Gemini Init Error: {e}")
             self.enabled = False
 
     def clear_context(self):
         self._create_chat_session()
-        debug("Gemini conversation context cleared.")
 
     def ask(self, prompt: str) -> str:
         if not self.enabled or not self.chat:
-            return "My primary AI core appears to be offline at the moment, sir."
-
+            return "AI core is offline, sir."
         try:
-            debug(f"Sending prompt to Gemini ({self.model})...")
             response = self.chat.send_message(prompt)
-            reply = (response.text or "").strip()
-            return reply if reply else "Consider it done, sir."
+            return (response.text or "Done, sir.").strip()
         except Exception as e:
-            error(f"Gemini API Error : {e}")
-            return "I seem to be having trouble reaching the external servers, sir."
+            error(f"Gemini Error: {e}")
+            return "Encountered an API error, sir."
