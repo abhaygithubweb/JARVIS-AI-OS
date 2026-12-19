@@ -45,7 +45,36 @@ from config import (
 from core.logger import info, warning, error, debug
 
 VOSK_MODEL_PATH = Path("models/vosk-model-small-en-in-0.4")
-NEURAL_VOICE_NAME = "en-GB-RyanNeural"
+NEURAL_VOICE_UK = "en-GB-RyanNeural"
+NEURAL_VOICE_IN = "en-IN-PrabhatNeural"
+
+WAKE_WORD_ALIASES = {
+    "jarvis", "jar vis", "jarvish", "jarvez", "jarves",
+    "charvis", "char vis", "service", "harvest", "garvis",
+    "javed", "javis", "travis", "hey jarvis", "ok jarvis"
+}
+
+def _contains_wake_word(text: str) -> bool:
+    t = text.strip().lower()
+    if not t:
+        return False
+    return any(alias in t for alias in WAKE_WORD_ALIASES)
+
+HINGLISH_MARKERS = {
+    "hai", "hain", "ho", "hoon", "ka", "ki", "ke", "ko", "mein", "me", "se",
+    "kar", "karo", "kr", "kiya", "gaya", "gayi", "raha", "rahi", "nahi", "nhi",
+    "theek", "thik", "abhi", "aap", "aapka", "mera", "meri", "tum", "kya",
+    "kaise", "kab", "kahan", "aur", "lekin", "par", "bhi", "toh", "wala", "wali"
+}
+
+def _pick_neural_voice(text: str) -> str:
+    # Check for Devanagari characters or common Romanized Hindi words
+    if any("\u0900" <= ch <= "\u097F" for ch in text):
+        return NEURAL_VOICE_IN
+    words = {w.strip(".,!?\"'()").lower() for w in text.split()}
+    if len(words & HINGLISH_MARKERS) >= 2:
+        return NEURAL_VOICE_IN
+    return NEURAL_VOICE_UK
 
 
 class VoiceManager:
@@ -65,7 +94,7 @@ class VoiceManager:
             try:
                 pygame.mixer.init()
                 self.neural_ready = True
-                info(f"Neural TTS Ready ({NEURAL_VOICE_NAME})")
+                info(f"Dual Neural TTS Ready (UK: {NEURAL_VOICE_UK} | IN: {NEURAL_VOICE_IN})")
             except Exception as e:
                 warning(f"Pygame mixer init failed, falling back to SAPI5: {e}")
 
@@ -129,7 +158,7 @@ class VoiceManager:
     async def _generate_neural_audio(self, text: str, out_path: str):
         communicate = edge_tts.Communicate(
             text=text,
-            voice=NEURAL_VOICE_NAME,
+            voice=_pick_neural_voice(text),
             rate="+4%",
             pitch="-2Hz"
         )
@@ -372,3 +401,5 @@ class VoiceManager:
         except Exception as e:
             error(f"Thread Shutdown Error : {e}")
         info("Voice Engine Offline")
+
+
