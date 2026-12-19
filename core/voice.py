@@ -60,6 +60,25 @@ def _contains_wake_word(text: str) -> bool:
         return False
     return any(alias in t for alias in WAKE_WORD_ALIASES)
 
+import time as _time
+
+ACTIVE_WINDOW_SECONDS = 10.0
+_active_until = 0.0
+
+def is_conversation_active() -> bool:
+    """Returns True if we are inside the 10-second follow-up window."""
+    return _time.time() < _active_until
+
+def extend_conversation_window(seconds: float = ACTIVE_WINDOW_SECONDS):
+    """Keeps Jarvis listening without wake-word for the next N seconds."""
+    global _active_until
+    _active_until = _time.time() + seconds
+
+def end_conversation_window():
+    """Immediately returns Jarvis to wake-word standby."""
+    global _active_until
+    _active_until = 0.0
+
 HINGLISH_MARKERS = {
     "hai", "hain", "ho", "hoon", "ka", "ki", "ke", "ko", "mein", "me", "se",
     "kar", "karo", "kr", "kiya", "gaya", "gayi", "raha", "rahi", "nahi", "nhi",
@@ -100,8 +119,8 @@ class VoiceManager:
 
         self.recognizer = sr.Recognizer()
         self.recognizer.pause_threshold = 0.7
-        self.recognizer.energy_threshold = 250
-        self.recognizer.dynamic_energy_threshold = True
+        self.recognizer.energy_threshold = 75
+        self.recognizer.dynamic_energy_threshold = False
 
         self.vosk_model = None
         self._init_vosk()
@@ -230,7 +249,7 @@ class VoiceManager:
 
     def listen_google(self, timeout: int = 5, phrase_limit: int = 8, silent_state: bool = False) -> str:
         try:
-            with sr.Microphone() as source:
+            with sr.Microphone(device_index=0) as source:
                 if not silent_state:
                     self.listening = True
                 self._calibrate_once(source)
@@ -401,5 +420,7 @@ class VoiceManager:
         except Exception as e:
             error(f"Thread Shutdown Error : {e}")
         info("Voice Engine Offline")
+
+
 
 

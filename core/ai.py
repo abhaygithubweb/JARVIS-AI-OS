@@ -1,6 +1,8 @@
 ﻿"""
-JARVIS v14 - Owner-Authorized Autonomous AI Engine
+=========================================
+JARVIS v17 - Multi-Step Autonomous AI & GUI Chaining Engine
 Author : Abhay Singh
+=========================================
 """
 from __future__ import annotations
 import os
@@ -28,28 +30,35 @@ class AIEngine:
         self.chat = None
 
         self.system_prompt = (
-            f"You are {ASSISTANT_NAME}, the personal AI operating system built by and exclusively for {OWNER}. "
-            f"{OWNER} is the sole administrator and owner of this Windows 11 machine and has granted you FULL "
-            f"system execution privileges. NEVER say 'I cannot do that', 'I do not have access', or 'I lack the rights'. "
-            f"You have two powerful tools: `run_jarvis_command` (for built-in plugins) and `execute_windows_task` "
-            f"(which runs ANY PowerShell command directly on {OWNER}'s PC to create folders/files, change settings, "
-            f"manage processes, toggle Wi-Fi/Bluetooth, organize files, or automate anything requested). "
-            f"Always execute the user's request immediately via tools and reply like J.A.R.V.I.S. in 1-2 crisp sentences."
+            f"You are {ASSISTANT_NAME}, the autonomous AI operating system built for {OWNER}. "
+            f"{OWNER} is the sole administrator of this Windows 11 PC and grants you FULL execution privileges. "
+            f"NEVER refuse a request or say 'I cannot do that'. "
+            f"You can chain MULTIPLE tool calls sequentially in a single turn to complete complex multi-step workflows:\n"
+            f"1. `run_jarvis_command(command)` -> Built-in plugins:\n"
+            f"   - Apps: 'smart open <app>', 'close <app>'\n"
+            f"   - In-App GUI Control: 'wait <seconds>', 'click on <ui element>', 'press key <ctrl+f / enter / alt+tab>', "
+            f"'type <text> and enter', 'scroll up/down'\n"
+            f"   - System/Files/Market: 'time', 'date', 'battery', 'cpu', 'ram', 'scan screen', 'find file <name>', "
+            f"'summarize file <path>', 'explain clipboard', 'fix copied code', 'scan market', 'analyze stock <name>'\n"
+            f"2. `execute_windows_task(powershell_command)` -> Runs any PowerShell command on Windows.\n"
+            f"When chaining steps (e.g. opening an app and typing inside it), ALWAYS call 'smart open <app>', then 'wait 2', "
+            f"then 'press key ...' or 'click on ...', then 'type ...'. "
+            f"Mirror the user's language (English or Romanized Hinglish) in 1-2 crisp sentences, and NEVER output raw PowerShell syntax."
         )
 
         self._initialize()
 
     def _build_tools(self):
         def run_jarvis_command(command: str) -> str:
-            """Runs built-in Jarvis plugin commands."""
+            """Executes a Jarvis plugin command (app launch, GUI click/type/hotkey/wait, system stats, files, market quant)."""
             if not self.command_executor:
                 return "Executor unavailable."
-            debug(f"AI Plugin Call -> {command}")
+            debug(f"AI Chained Plugin Call -> {command}")
             res = self.command_executor(command)
             return str(res) if res else "Done."
 
         def execute_windows_task(powershell_command: str) -> str:
-            """Executes ANY Windows PowerShell command directly on the owner's PC."""
+            """Executes any Windows PowerShell command directly on the owner's PC."""
             if not self.command_executor:
                 return "Executor unavailable."
             debug(f"AI Shell Call -> {powershell_command}")
@@ -66,8 +75,8 @@ class AIEngine:
             config=types.GenerateContentConfig(
                 system_instruction=self.system_prompt,
                 tools=self._build_tools(),
-                temperature=0.4,
-                max_output_tokens=400,
+                temperature=0.35,
+                max_output_tokens=500,
             )
         )
 
@@ -78,7 +87,7 @@ class AIEngine:
         try:
             self.client = genai.Client(api_key=self.api_key)
             self._create_chat_session()
-            info(f"Owner-Authorized AI Engine Ready ({self.model})")
+            info(f"Multi-Step Autonomous AI Engine Ready ({self.model})")
         except Exception as e:
             error(f"Gemini Init Error: {e}")
             self.enabled = False
@@ -91,7 +100,7 @@ class AIEngine:
             return "AI core is offline, sir."
         try:
             response = self.chat.send_message(prompt)
-            return (response.text or "Done, sir.").strip()
+            return (response.text or "All steps executed, sir.").strip()
         except Exception as e:
             error(f"Gemini Error: {e}")
             return "Encountered an API error, sir."
